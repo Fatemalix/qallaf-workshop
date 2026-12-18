@@ -222,19 +222,19 @@ function tick(){
   }catch(e){ busy=false; }
 }
 const limit=(p,ms,tag)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error(tag),{name:tag})),ms))]);
-async function start(v){
-  video=v; st.fail=''; const g=++gen;
+async function start(v,opt){
+  const track=!(opt&&opt.track===false); video=v; st.fail=''; const g=++gen;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ st.fail='insecure'; throw new Error('no camera'); }
   try{
-    await boot();
+    if(track) await boot();
     const ask=c=>navigator.mediaDevices.getUserMedia({audio:false,video:c});
     stream=await limit((async()=>{ try{return await ask({facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}})}catch(e){ if(/NotAllowed|Security/.test(e.name))throw e; return ask(true); } })(),45000,'Timeout');
     if(g!==gen){ stream.getTracks().forEach(t=>t.stop()); throw new Error('cancel'); }
     v.setAttribute('playsinline',''); v.muted=true; v.srcObject=stream;
     await limit(new Promise((ok,no)=>{ const go=()=>{const p=v.play(); if(p&&p.then)p.then(ok,no);else ok()}; if(v.readyState>=1)go(); else v.onloadedmetadata=go; }),12000,'Timeout');
-    cv=cv||document.createElement('canvas'); cx=cv.getContext('2d',{willReadFrequently:true});
+    if(track){ cv=cv||document.createElement('canvas'); cx=cv.getContext('2d',{willReadFrequently:true}); }
     stream.getVideoTracks()[0].addEventListener('ended',()=>{st.ok=false;st.ended=true});
-    st.on=true; st.ok=false; st.seen=0; tick();
+    st.on=true; st.ok=false; st.seen=0; if(track) tick();
   }catch(e){ const n=e&&e.name||''; st.fail=st.fail||(/NotAllowed|Security/.test(n)?'denied':/NotFound|Overconstrained/.test(n)?'none':/NotReadable|Abort/.test(n)?'busy':'other'); stop(); throw e; }
 }
 function stop(){ gen++; st.on=false; st.ok=false; cancelAnimationFrame(loop); if(stream){stream.getTracks().forEach(t=>t.stop());stream=null} if(video)video.srcObject=null; }
@@ -402,7 +402,7 @@ function until(fn,ms=1e9){ const r=run; return new Promise((ok,no)=>{const t0=pe
 const quiet=p=>p.catch(e=>{if(e!==STOP)throw e});
 
 /* ───────────── الكاميرا: بطاقة حقيقية أو طاولة افتراضية ───────────── */
-let AR=false, searching=false; const orb={az:.12,el:.5,d:50,x:.5,y:5.2,z:0,vaz:0};
+let AR=false, CAMBG=false, searching=false; const orb={az:.12,el:.5,d:50,x:.5,y:5.2,z:0,vaz:0};
 const tgt={p:new T.Vector3(0,40,30),q:new T.Quaternion(),has:false,f:.85,w:16,h:9}, mW=new T.Matrix4(), mS=new T.Vector3();
 Cam.state.onpose=p=>{ const r=p.R,t=p.t;      // بطاقة (x يمين، y أسفل، z داخل الطاولة) ← العالم (x، y أعلى، z نحو اللاعب)
   mW.set(r[0],-r[2],r[1],t[0], -r[3],r[5],-r[4],-t[1], -r[6],r[8],-r[7],-t[2], 0,0,0,1).invert(); mW.decompose(tgt.p,tgt.q,mS); tgt.f=p.f;tgt.w=p.w;tgt.h=p.h; if(!tgt.has){cam.position.copy(tgt.p);cam.quaternion.copy(tgt.q);tgt.has=true} };
@@ -462,7 +462,7 @@ let rec=[]; const item=(skill,name)=>{const o={skill,name,tries:0,hint:false};re
 const HOME={x:-7.6,z:-.6,s:.8,r:-.52}, BX=6.2, BZ=1.6;
 const junk=[]; const keep=o=>{junk.push(o);return o}; const drop=o=>{ if(o.parent)o.parent.remove(o); const i=junk.indexOf(o); if(i>=0)junk.splice(i,1); };
 function reset(){ guard=false; post.position.y=0; table.mats.forEach(m=>{m.visible=true}); World.sun.position.set(14,42,20); junk.slice().forEach(drop); slots.forEach(s=>{if(s.p){s.g.remove(s.p);s.p=null}}); ship.position.set(HOME.x,0,HOME.z); ship.scale.setScalar(HOME.s); ship.rotation.set(0,HOME.r,0); torn.visible=true; cloth.visible=false; while(art.children.length)art.remove(art.children[0]);
-  bench.position.set(BX,0,BZ); bench.scale.setScalar(1); bench.visible=true; turn.visible=true; man.g.position.set(-.6,0,-8.2); post.position.set(11.8,0,-7); post.scale.setScalar(1); sea.visible=false; ground.visible=AR; spin=null; taps=null; rec=[]; hideTray(); target.classList.remove('on'); say.classList.remove('on'); Object.assign(orb,{az:.12,el:.5,d:50,x:.5,y:5.2,z:0,vaz:0}); }
+  bench.position.set(BX,0,BZ); bench.scale.setScalar(1); bench.visible=true; turn.visible=true; man.g.position.set(-.6,0,-8.2); post.position.set(11.8,0,-7); post.scale.setScalar(1); sea.visible=false; ground.visible=AR||CAMBG; spin=null; taps=null; rec=[]; hideTray(); target.classList.remove('on'); say.classList.remove('on'); Object.assign(orb,{az:.12,el:.5,d:50,x:.5,y:5.2,z:0,vaz:0}); }
 /* بحر الختام */
 const sea=new T.Group(); { const g=new T.CircleGeometry(17,48,0,Math.PI*2); const N=44,p=[],ix=[]; for(let i=0;i<=N;i++)for(let j=0;j<=N;j++){const u=i/N*2-1,v=j/N*2-1,x=u*Math.sqrt(1-v*v/2),z=v*Math.sqrt(1-u*u/2);p.push(x*17,0,z*17);if(i<N&&j<N){const a=i*(N+1)+j,b=a+N+1;ix.push(a,a+1,b,b,a+1,b+1)}} const h=new T.BufferGeometry();h.setAttribute('position',new T.Float32BufferAttribute(p,3));h.setIndex(ix);h.computeVertexNormals(); sea.m=W.mesh(h,W.std({color:'#1FA3C8',roughness:.25,transparent:true,opacity:.93,flatShading:true}),sea); sea.m.castShadow=false; {const r=new T.Mesh(new T.CylinderGeometry(17.05,17.05,1.3,72,1,true),new T.MeshBasicMaterial({color:'#1787AC',side:T.DoubleSide}));r.position.y=.45;sea.add(r)} sea.visible=false; scene.add(sea); }
 function waves(t){ const p=sea.m.geometry.attributes.position; for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,1.1+Math.sin(x*.55+t*.0016)*.32+Math.sin(z*.7-t*.0021)*.26)} p.needsUpdate=true; sea.m.geometry.computeVertexNormals(); }
@@ -548,11 +548,12 @@ async function start(stage=0){ run++; hush(); sailing=false; man.g.position.y=0;
 /* ───────────── شاشة البداية ───────────── */
 const FAIL={denied:'لم يُسمح للكاميرا. افتحي إعدادات المتصفح لهذا الموقع، واسمحي للكاميرا، ثم أعيدي المحاولة.',none:'لا توجد كاميرا في هذا الجهاز.',busy:'تطبيق آخر يستخدم الكاميرا. أغلقيه ثم أعيدي المحاولة.',insecure:'الكاميرا تعمل من رابط يبدأ بـ https فقط.',frame:'الكاميرا لا تعمل داخل صفحة المعاينة هذه. ستعمل من رابط النشر، ويمكنكم اللعب الآن بلا كاميرا.',other:'تعذّر تشغيل الكاميرا.'};
 const S0=Math.max(0,+Q.get('stage')||0);
-function title(note){ run++; AR=false; app.classList.remove('ar'); table.visible=true; ground.visible=false; reset(); tools.hidden=steps.hidden=true; const o=mk('div',{class:'ov',id:'start'},ui); const im=mk('img',{class:'hero',alt:'',src:url('assets/characters/qallaf-wave.webp')},o); const s=mk('div',{class:'sheet col'},o); mk('h1',{text:'وَرْشَةُ القَلّافِ'},s); const n=mk('p',{id:'note'},s); n.textContent=note||''; n.hidden=!note;
-  const a=mk('button',{class:'go',text:'بِالبِطاقَةِ وَالكاميرا'},s), b=mk('button',{class:'go ghost',text:'بِلا كاميرا'},s);
-  a.onclick=async()=>{ Sound.unlock(); Sound.play('tap'); a.disabled=b.disabled=true; a.textContent=zw('نَفْتَحُ الكاميرا...'); try{ await Cam.start($('video')); o.remove(); AR=true; tgt.has=false; app.classList.add('ar'); table.visible=false; start(S0); }catch(e){ o.remove(); let inFrame=false; try{inFrame=window.top!==window}catch(x){inFrame=true} title(inFrame&&Cam.state.fail!=='none'?FAIL.frame:FAIL[Cam.state.fail]||FAIL.other); } };
+function title(note){ run++; AR=false; CAMBG=false; app.classList.remove('ar'); table.visible=true; ground.visible=false; reset(); tools.hidden=steps.hidden=true; const o=mk('div',{class:'ov',id:'start'},ui); const im=mk('img',{class:'hero',alt:'',src:url('assets/characters/qallaf-wave.webp')},o); const s=mk('div',{class:'sheet col'},o); mk('h1',{text:'وَرْشَةُ القَلّافِ'},s); const n=mk('p',{id:'note'},s); n.textContent=note||''; n.hidden=!note;
+  const CARD=Q.has('card');      // وضع البطاقة المطبوعة مخفيّ؛ يُفتح فقط بإضافة ?card إلى الرابط
+  const a=mk('button',{class:'go',text:CARD?'بِالبِطاقَةِ وَالكاميرا':'بِالكاميرا'},s), b=mk('button',{class:'go ghost',text:'بِلا كاميرا'},s);
+  a.onclick=async()=>{ Sound.unlock(); Sound.play('tap'); a.disabled=b.disabled=true; a.textContent=zw('نَفْتَحُ الكاميرا...'); try{ await Cam.start($('video'),{track:CARD}); o.remove(); if(CARD){ AR=true; tgt.has=false; } else { AR=false; CAMBG=true; } app.classList.add('ar'); table.visible=false; ground.visible=true; start(S0); }catch(e){ o.remove(); let inFrame=false; try{inFrame=window.top!==window}catch(x){inFrame=true} title(inFrame&&Cam.state.fail!=='none'?FAIL.frame:FAIL[Cam.state.fail]||FAIL.other); } };
   b.onclick=()=>{ Sound.unlock(); Sound.play('tap'); o.remove(); virtual(); }; }
-function virtual(){ Cam.stop(); searching=false; AR=false; app.classList.remove('ar'); table.visible=true; ground.visible=false; start(S0); }
+function virtual(){ Cam.stop(); searching=false; AR=false; CAMBG=false; app.classList.remove('ar'); table.visible=true; ground.visible=false; start(S0); }
 /* من فقد الكاميرا في وسط النشاط يكمل من مكانه على الطاولة الافتراضية */
 lostB.onclick=()=>{ Sound.play('tap'); const mid=!searching; Cam.stop(); AR=false; app.classList.remove('ar'); table.visible=!sea.visible; ground.visible=false; if(mid){ orb.az=Math.atan2(cam.position.x,cam.position.z); } else { tgt.has=true; Cam.state.ok=true; } };
 
